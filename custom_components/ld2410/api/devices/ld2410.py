@@ -157,9 +157,32 @@ class LD2410(Device):
             )
         return payload[2:]
 
+    def _is_ack_for_pending(self, data: bytes) -> bool:
+        raw_command = getattr(self, "_pending_raw_command", None)
+        if not raw_command:
+            return True
+        try:
+            payload = _unwrap_frame(data, TX_HEADER, TX_FOOTER)
+        except Exception:  # noqa: BLE001 - let _parse_response report it
+            return True
+        if len(payload) < 2:
+            return True
+        expected_ack = (int(raw_command[:4], 16) ^ 0x0001).to_bytes(2, "big")
+        return bytes(payload[:2]) == expected_ack
+
     def _handle_notification(self, data: bytearray) -> bool:
         if data.startswith(bytearray.fromhex(TX_HEADER)):
             if self._notify_future and not self._notify_future.done():
+                if not self._is_ack_for_pending(data):
+                    # Stale or duplicated ACK (e.g. a notification delivered
+                    # twice after an abrupt disconnect): ignore it and keep
+                    # waiting for the ACK that matches the pending command.
+                    _LOGGER.debug(
+                        "%s: Ignoring non-matching command response: %s",
+                        self.name,
+                        data.hex(),
+                    )
+                    return True
                 self._notify_future.set_result(data)
             else:
                 _LOGGER.debug(
