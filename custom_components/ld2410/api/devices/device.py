@@ -242,6 +242,7 @@ class BaseDevice:
         self.loop = asyncio.get_event_loop()
         self._callbacks: list[Callable[[], None]] = []
         self._notify_future: asyncio.Future[bytearray] | None = None
+        self._pending_raw_command: str | None = None
         self._last_full_update: float = -PASSIVE_POLL_INTERVAL
         self._last_frame_time: float | None = None
         self._timed_disconnect_task: asyncio.Task[None] | None = None
@@ -739,6 +740,7 @@ class BaseDevice:
         _LOGGER.debug("%s: Sending command: %s", self.name, raw_command)
         if wait_for_response:
             self._notify_future = self.loop.create_future()
+            self._pending_raw_command = raw_command
         await client.write_gatt_char(self._write_char, command, False)
         if not wait_for_response:
             return None
@@ -755,6 +757,7 @@ class BaseDevice:
             if not timeout_expired:
                 timeout_handle.cancel()
             self._notify_future = None
+            self._pending_raw_command = None
 
         notify_msg = self._parse_response(raw_command, notify_msg_raw)
         _LOGGER.debug("%s: Command reponse: %s", self.name, notify_msg.hex())
